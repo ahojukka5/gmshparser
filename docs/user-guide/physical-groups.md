@@ -35,6 +35,12 @@ domain = mesh.physical_group(2, dimension=3)
 
 A numeric tag without `dimension=` is accepted only when it identifies one group unambiguously.
 
+In MSH 1.0 and 2.x, physical tags belong to individual elements. A node shared
+by elements in two groups participates in both. The single node block exposed
+as `mesh.entity(3, 1)` in these formats is only a storage convention. In MSH 4.x,
+nodes classified on a physical entity also belong to its groups even if no
+element references them.
+
 ## Filter by physical tag
 
 Physical assignments are also available directly on nodes, elements, and entities.

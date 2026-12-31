@@ -6,6 +6,11 @@ semantic versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- Derive MSH 1.0 and 2.x physical group membership from individual elements
+  so that the synthetic node block cannot assign unrelated nodes to a volume.
+
 ## [0.4.0] - 2026-07-25
 
 ### Added

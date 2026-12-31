@@ -200,3 +200,63 @@ def test_pre_entity_formats_store_nodes_on_the_same_volume_entity():
     assert version_2.entity(3, 1).nodes.tags == (1, 2, 3, 4)
     assert version_1.nodes[1].dimension == version_2.nodes[1].dimension == 3
     assert version_1.elements[1].node_tags == version_2.elements[1].node_tags
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        f"""$NOD
+5
+{TET_NODES}5 0 0 -1
+$ENDNOD
+$ELM
+2
+1 4 10 1 4 1 2 3 4
+2 4 20 2 4 1 3 2 5
+$ENDELM
+""",
+        f"""$MeshFormat
+2.2 0 8
+$EndMeshFormat
+$Nodes
+5
+{TET_NODES}5 0 0 -1
+$EndNodes
+$Elements
+2
+1 4 2 10 1 1 2 3 4
+2 4 2 20 2 1 3 2 5
+$EndElements
+""",
+    ],
+    ids=["msh1", "msh2"],
+)
+def test_flat_mesh_physical_nodes_follow_element_connectivity(content):
+    direct = gmshparser.read(StringIO(content))
+    converted = _legacy_modern(content, "volumes.msh")
+    for mesh in (direct, converted):
+        assert mesh.entity(3, 1).nodes.tags == (1, 2, 3, 4, 5)
+        assert mesh.physical_groups[(3, 10)].nodes.tags == (1, 2, 3, 4)
+        assert mesh.physical_groups[(3, 20)].nodes.tags == (1, 2, 3, 5)
+        assert mesh.nodes.where(physical_tag=10).tags == (1, 2, 3, 4)
+        assert mesh.nodes.where(physical_tag=20).tags == (1, 2, 3, 5)
+        assert mesh.nodes[1].physical_tags == (10, 20)
+
+
+def test_msh2_untagged_element_does_not_inherit_a_neighbors_physical_tag():
+    content = MSH_2.replace("2 3 2 99 1", "2 3 2 0 1")
+    direct = gmshparser.read(StringIO(content))
+    converted = _legacy_modern(content, "surface.msh")
+    for mesh in (direct, converted):
+        assert mesh.elements[2].physical_tags == ()
+        assert mesh.physical_groups["Surface"].nodes.tags == (1, 2, 3)
+        assert mesh.nodes.where(physical_tag=99).tags == (1, 2, 3)
+
+
+def test_msh4_physical_nodes_still_include_nodes_without_elements():
+    content = MSH_4.split("$Elements")[0]
+    direct = gmshparser.read(StringIO(content))
+    converted = _legacy_modern(content, "surface.msh")
+    for mesh in (direct, converted):
+        assert mesh.physical_groups["Surface"].nodes.tags == (1, 2, 3, 4, 5)
+        assert mesh.nodes.where(physical_tag=99).tags == (1, 2, 3, 4, 5)
