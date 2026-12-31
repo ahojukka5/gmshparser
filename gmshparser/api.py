@@ -592,6 +592,21 @@ class PhysicalGroupCollection:
         return tuple(group.name for group in self if group.name is not None)
 
 
+def _flat_node_physical_tags(
+    records: Iterable[tuple[list[int], tuple[int, ...]]],
+) -> dict[int, tuple[int, ...]]:
+    """Collect each node's physical tags from incident MSH 1 and 2 elements."""
+    by_node: dict[int, tuple[int, ...]] = {}
+    for connectivity, physical_tags in records:
+        if not physical_tags:
+            continue
+        for node_tag in connectivity:
+            existing = by_node.setdefault(node_tag, physical_tags)
+            if existing != physical_tags:
+                by_node[node_tag] = tuple(dict.fromkeys((*existing, *physical_tags)))
+    return by_node
+
+
 @dataclass(frozen=True, slots=True)
 class Mesh:
     """A read-only, Pythonic representation of a parsed Gmsh mesh."""
@@ -611,6 +626,18 @@ class Mesh:
     @classmethod
     def from_legacy(cls, mesh: LegacyMesh) -> Mesh:
         """Build the modern model from the compatibility model."""
+        major = mesh.get_version_major()
+        flat_tags = None
+        if major in (1, 2):
+            flat_tags = _flat_node_physical_tags(
+                (
+                    element.get_connectivity(),
+                    mesh.get_element_physical_tags(element.get_tag()),
+                )
+                for block in mesh.get_element_entities()
+                for element in block.get_elements()
+            )
+
         nodes_by_entity: dict[EntityKey, list[Node]] = {}
         all_nodes: list[Node] = []
 
@@ -634,7 +661,11 @@ class Mesh:
                     dimension=key[0],
                     entity_tag=key[1],
                     parametric_coordinates=raw_coordinates[3:],
-                    physical_tags=mesh.get_entity_physical_tags(*key),
+                    physical_tags=(
+                        mesh.get_entity_physical_tags(*key)
+                        if flat_tags is None
+                        else flat_tags.get(legacy_node.get_tag(), ())
+                    ),
                 )
                 entity_nodes.append(node)
                 all_nodes.append(node)
@@ -666,7 +697,7 @@ class Mesh:
                 element_physical_tags = mesh.get_element_physical_tags(
                     legacy_element.get_tag()
                 )
-                if not element_physical_tags:
+                if not element_physical_tags and flat_tags is None:
                     element_physical_tags = entity_physical_tags
 
                 element = Element(
@@ -733,10 +764,13 @@ class Mesh:
                 dimension=dimension,
                 physical_tag=physical_tag,
             )
-            node_tags = {node.tag for entity in group_entities for node in entity.nodes}
-            node_tags.update(
+            node_tags = {
                 node.tag for element in group_elements for node in element.nodes
-            )
+            }
+            if flat_tags is None:
+                node_tags.update(
+                    node.tag for entity in group_entities for node in entity.nodes
+                )
             physical_group_values.append(
                 PhysicalGroup(
                     dimension=dimension,
@@ -769,7 +803,6 @@ class Mesh:
             ) in mesh.get_periodic_links()
         )
 
-        major = mesh.get_version_major()
         minor = mesh.get_version_minor()
         version = None if major is None or minor is None else Version(major, minor)
 

@@ -313,7 +313,16 @@ class ModernMeshBuilder:
             PhysicalGroup,
             PhysicalGroupCollection,
             Version,
+            _flat_node_physical_tags,
         )
+
+        flat_tags = None
+        if self._version_major in (1, 2):
+            flat_tags = _flat_node_physical_tags(
+                (connectivity, tags or self.get_element_physical_tags(tag))
+                for _, _, _, records in self._raw_element_blocks
+                for tag, connectivity, tags in records
+            )
 
         nodes_by_entity: dict[EntityKey, list[Node]] = {}
         nodes_by_tag: dict[int, Node] = {}
@@ -332,7 +341,11 @@ class ModernMeshBuilder:
                     dimension=dimension,
                     entity_tag=entity_tag,
                     parametric_coordinates=coordinates[3:],
-                    physical_tags=physical_tags,
+                    physical_tags=(
+                        physical_tags
+                        if flat_tags is None
+                        else flat_tags.get(node_tag, ())
+                    ),
                 )
                 nodes_by_tag[node_tag] = node
                 entity_nodes.append(node)
@@ -368,7 +381,7 @@ class ModernMeshBuilder:
                 resolved_physical_tags = record_physical_tags
                 if not resolved_physical_tags:
                     resolved_physical_tags = self.get_element_physical_tags(element_tag)
-                if not resolved_physical_tags:
+                if not resolved_physical_tags and flat_tags is None:
                     resolved_physical_tags = entity_physical_tags
 
                 element = Element(
@@ -431,9 +444,10 @@ class ModernMeshBuilder:
                 key = entity.dimension, physical_tag
                 physical_keys.setdefault(key, None)
                 entities_by_physical.setdefault(key, []).append(entity)
-                node_tags_by_physical.setdefault(key, set()).update(
-                    node.tag for node in entity.nodes
-                )
+                if flat_tags is None:
+                    node_tags_by_physical.setdefault(key, set()).update(
+                        node.tag for node in entity.nodes
+                    )
 
         for element in elements:
             for physical_tag in element.physical_tags:
